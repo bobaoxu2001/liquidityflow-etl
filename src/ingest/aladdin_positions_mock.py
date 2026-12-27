@@ -16,7 +16,7 @@ SYNTHETIC_SOURCE_MODE = "synthetic_aladdin_style"
 
 def _last_business_day(as_of_date: date | None = None) -> date:
     candidate = pd.Timestamp(as_of_date or date.today())
-    if candidate.dayofweek >= 5:
+    if candidate.day_of_week >= 5:
         candidate = candidate - pd.offsets.BDay(1)
     return candidate.date()
 
