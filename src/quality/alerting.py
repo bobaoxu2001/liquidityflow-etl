@@ -6,12 +6,12 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pandas as pd
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from src.db import append_dataframe
 
 
-def create_dq_alerts(issues: pd.DataFrame, dq_run_id: str, engine: Engine) -> int:
+def create_dq_alerts(issues: pd.DataFrame, dq_run_id: str, engine: Engine | Connection) -> int:
     """Create one open alert per failed error-level rule."""
 
     if issues.empty:

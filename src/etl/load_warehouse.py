@@ -5,9 +5,21 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pandas as pd
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
-from src.db import append_dataframe, execute_sql
+from src.db import append_dataframe, execute_sql, transaction
+
+
+def replace_snapshot(
+    tables: dict[str, pd.DataFrame], schema: str, engine: Engine | Connection
+) -> int:
+    """Replace a complete group of internally named tables as one unit."""
+    with transaction(engine) as connection:
+        quote = connection.dialect.identifier_preparer.quote_identifier
+        for table, frame in tables.items():
+            execute_sql(f"DELETE FROM {quote(schema)}.{quote(table)}", engine=connection)
+            append_dataframe(frame, table, schema, connection)
+    return sum(len(frame) for frame in tables.values())
 
 
 def load_ods(
@@ -16,7 +28,7 @@ def load_ods(
     margin: pd.DataFrame,
     positions: pd.DataFrame,
     nav: pd.DataFrame,
-    engine: Engine,
+    engine: Engine | Connection,
 ) -> int:
     """Replace the current ODS snapshot and return rows written."""
 
@@ -27,10 +39,7 @@ def load_ods(
         "positions_raw": positions,
         "fund_nav": nav,
     }
-    for table, frame in tables.items():
-        execute_sql(f"DELETE FROM ods.{table}", engine=engine)
-        append_dataframe(frame, table, "ods", engine)
-    return sum(len(frame) for frame in tables.values())
+    return replace_snapshot(tables, "ods", engine)
 
 
 def load_warehouse(
@@ -39,7 +48,7 @@ def load_warehouse(
     margin: pd.DataFrame,
     positions: pd.DataFrame,
     nav: pd.DataFrame,
-    engine: Engine,
+    engine: Engine | Connection,
 ) -> int:
     """Load curated dimensional and fact tables from normalized DataFrames."""
 
@@ -69,7 +78,4 @@ def load_warehouse(
         "fact_rate": fact_rate,
         "fact_margin_indicator": fact_margin,
     }
-    for table, frame in tables.items():
-        execute_sql(f"DELETE FROM warehouse.{table}", engine=engine)
-        append_dataframe(frame, table, "warehouse", engine)
-    return sum(len(frame) for frame in tables.values())
+    return replace_snapshot(tables, "warehouse", engine)

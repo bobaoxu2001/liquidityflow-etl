@@ -7,12 +7,14 @@ installing the appropriate driver and adapting schema DDL where necessary.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 
 from src.config import get_settings
 
@@ -50,14 +52,30 @@ def initialize_database(engine: Engine | None = None) -> None:
                 connection.execute(text(statement))
 
 
+@contextmanager
+def transaction(bind: Engine | Connection) -> Iterator[Connection]:
+    """Own one transaction at the boundary, or join the caller's transaction."""
+    if isinstance(bind, Connection):
+        if bind.in_transaction():
+            yield bind
+        else:
+            with bind.begin():
+                yield bind
+    else:
+        with bind.begin() as connection:
+            yield connection
+
+
 def query_dataframe(
     query: str,
     params: dict[str, Any] | None = None,
-    engine: Engine | None = None,
+    engine: Engine | Connection | None = None,
 ) -> pd.DataFrame:
     """Execute a parameterized query and return a DataFrame."""
 
     active_engine = engine or get_engine()
+    if isinstance(active_engine, Connection):
+        return pd.read_sql_query(text(query), active_engine, params=params or {})
     with active_engine.connect() as connection:
         return pd.read_sql_query(text(query), connection, params=params or {})
 
@@ -66,7 +84,7 @@ def append_dataframe(
     frame: pd.DataFrame,
     table: str,
     schema: str,
-    engine: Engine | None = None,
+    engine: Engine | Connection | None = None,
 ) -> None:
     """Append a DataFrame to an existing table through SQLAlchemy."""
 
@@ -87,10 +105,10 @@ def append_dataframe(
 def execute_sql(
     query: str,
     params: dict[str, Any] | None = None,
-    engine: Engine | None = None,
+    engine: Engine | Connection | None = None,
 ) -> None:
     """Execute a statement in a transaction."""
 
     active_engine = engine or get_engine()
-    with active_engine.begin() as connection:
+    with transaction(active_engine) as connection:
         connection.execute(text(query), params or {})

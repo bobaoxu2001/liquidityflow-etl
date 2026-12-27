@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pandas as pd
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from src.db import append_dataframe, query_dataframe
 from src.quality.alerting import create_dq_alerts
 from src.quality.rules import RULES, evaluate_rules
 
 
-def run_data_quality(engine: Engine, etl_run_id: str | None = None) -> dict[str, object]:
+def run_data_quality(engine: Engine | Connection, etl_run_id: str | None = None) -> dict[str, object]:
     """Run DQ against the current warehouse snapshot and persist issue details."""
 
     positions = query_dataframe("SELECT * FROM warehouse.fact_position", engine=engine)
@@ -58,7 +58,7 @@ def run_data_quality(engine: Engine, etl_run_id: str | None = None) -> dict[str,
     }
 
 
-def latest_dq_summary(engine: Engine) -> list[dict[str, object]]:
+def latest_dq_summary(engine: Engine | Connection) -> list[dict[str, object]]:
     """Return pass/fail counts by rule for the most recent DQ run."""
 
     summary = query_dataframe(

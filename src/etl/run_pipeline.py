@@ -16,7 +16,7 @@ from src.analytics.portfolio_risk import build_liquidity_report, write_liquidity
 from src.analytics.rate_stress import calculate_rate_stress
 from src.config import get_settings
 from src.db import append_dataframe, execute_sql, get_engine, initialize_database
-from src.etl.load_warehouse import load_ods, load_warehouse
+from src.etl.load_warehouse import load_ods, load_warehouse, replace_snapshot
 from src.etl.transform_positions import transform_positions
 from src.ingest.aladdin_positions_mock import generate_aladdin_positions
 from src.ingest.finra_margin import ingest_finra_margin
@@ -55,17 +55,18 @@ def run_pipeline(use_network: bool | None = None, engine: Engine | None = None) 
         raw_positions, nav = generate_aladdin_positions()
         records_read = sum(map(len, [funds, rates, margin, raw_positions, nav]))
 
-        ods_written = load_ods(funds, rates, margin, raw_positions, nav, active_engine)
         positions = transform_positions(raw_positions)
-        warehouse_written = load_warehouse(funds, rates, margin, positions, nav, active_engine)
-        dq = run_data_quality(active_engine, etl_run_id=run_id)
-
         liquidity = liquidity_bucket_exposure(positions)
         stress = calculate_rate_stress(positions, nav)
-        execute_sql("DELETE FROM warehouse.fact_liquidity_metric", engine=active_engine)
-        execute_sql("DELETE FROM warehouse.fact_rate_stress", engine=active_engine)
-        append_dataframe(liquidity, "fact_liquidity_metric", "warehouse", active_engine)
-        append_dataframe(stress, "fact_rate_stress", "warehouse", active_engine)
+        # Keep the run log outside the transaction so failures remain auditable.
+        with active_engine.begin() as connection:
+            ods_written = load_ods(funds, rates, margin, raw_positions, nav, connection)
+            warehouse_written = load_warehouse(funds, rates, margin, positions, nav, connection)
+            dq = run_data_quality(connection, etl_run_id=run_id)
+            replace_snapshot(
+                {"fact_liquidity_metric": liquidity, "fact_rate_stress": stress},
+                "warehouse", connection,
+            )
 
         report_paths: list[str] = []
         for fund_id in positions["fund_id"].unique():
